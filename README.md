@@ -18,8 +18,8 @@ cp config.example.json ~/.config/forge/config.json  # then edit
 | `/forge <folder-name>` | Resume that feature folder, or start a new one with that name |
 | `/forge resume [feature]` | Continue from the last checkpoint |
 | `/forge status` | Short summary + tracker path |
-| `/forge pause` | Stop at the next checkpoint (or type "pause" in any prompt) |
-| `/forge skip <stage> [reason]` | Skip a stage (or type "skip <stage>") |
+| `/forge pause` | Stop at the next checkpoint |
+| `/forge skip <stage> [reason]` | Skip a stage |
 
 Bare `/forge` resolves to the plugin skill; if it is ambiguous, use `/forge:forge`.
 

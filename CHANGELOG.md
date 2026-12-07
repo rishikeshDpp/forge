@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.2
+
+- Fix: the hook sets pause or flags a skip only when the prompt starts with `/forge pause` or `/forge skip <stage>` (also `/forge:forge`). The words in prose, quotes, pasted blocks or other args no longer trigger it.
+- Hook logic moved to `hooks/prompt_control.py` with regexes in `hooks/constants.py`; tests in `tests/` (`python3 -m unittest discover tests`).
+
 ## v1.2.1
 
 - A bare single-word arg is a feature folder name: resumes it if it exists, else starts intake with that slug and asks for the requirement.

@@ -1,5 +1,5 @@
 {
-  "description": "Detects 'pause' and 'skip <stage>' in prompts during an active forge run.",
+  "description": "Handles explicit '/forge pause' and '/forge skip <stage>' prompts during an active forge run.",
   "hooks": {
     "UserPromptSubmit": [
       {

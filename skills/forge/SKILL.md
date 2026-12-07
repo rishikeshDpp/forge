@@ -21,7 +21,7 @@ Runs the stages in `<skill>/stages/` in order. One file per stage; read a stage 
 - `resume [feature]`: a subagent matches the folder, sets the active pointer, clears `pause` and returns a summary; continue at `current.stage`/`current.checkpoint`.
 - `status`: answer from injected context; if more is needed, one subagent summarises state.json in 5 lines with the tracker path.
 - `pause`: set `pause: true`; stop at the next checkpoint.
-- `skip <stage> [reason]`: set status `skipped` + reason. A hook also flags "skip <stage>" in any prompt.
+- `skip <stage> [reason]`: set status `skipped` + reason. The hook flags it only when the prompt starts with `/forge skip <stage>`.
 
 ## Main thread rules
 - Main thread does product Q&A only. Its only tool calls are Skill and Agent. Every lookup, edit, build, test, PR or ClickUp action runs in a subagent with a full brief (goal, paths, config values, what is ruled out, output wanted). Run independent subagents in parallel, always.

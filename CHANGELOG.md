@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.0
+
+- Parallel sessions: each Claude Code session binds to its own feature (`~/.config/forge/sessions/<session_id>`). The hook and status line resolve the feature from the session id, so two sessions can run two features at once.
+- One driver per feature: binding takes a lease (`<folder>/.forge-lease.json`). A second session is asked to take over (`/forge resume <name> --takeover`) or watch read-only (`--watch`). Leases idle for 2 hours are stale and taken without asking. Pause and skip apply only from the driving session.
+- Locked, atomic state writes: new `scripts/state.py` (`get`, `set`, `append`, `init`, `bind`, `stage10`) locks `<folder>/.state.lock`, writes a temp file, fsyncs and renames. The skill and stages use it instead of editing state.json. The tracker is also written atomically.
+- The hook never fails on a missing or corrupt state.json; it injects a one-line warning.
+- New SessionStart hook: after `/clear` it says how to re-attach; prunes session files older than 30 days.
+- Stage 02 reuses an existing worktree or branch and retries `git fetch` once on "cannot lock ref". Stage 10 takes a machine-wide lock (`~/.config/forge/stage10.lock`) so only one feature runs local stacks at a time.
+- Upgrade: restart open Claude Code sessions. A session with no binding auto-binds to the legacy `active` feature if no other live session drives it.
+
 ## v1.2.2
 
 - Fix: the hook sets pause or flags a skip only when the prompt starts with `/forge pause` or `/forge skip <stage>` (also `/forge:forge`). The words in prose, quotes, pasted blocks or other args no longer trigger it.

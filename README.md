@@ -17,11 +17,24 @@ cp config.example.json ~/.config/forge/config.json  # then edit
 | `/forge <ticket url\|doc\|text>` | Start a run |
 | `/forge <folder-name>` | Resume that feature folder, or start a new one with that name |
 | `/forge resume [feature]` | Continue from the last checkpoint |
+| `/forge resume <feature> --takeover` | Take over a feature another session drives |
+| `/forge resume <feature> --watch` | Watch a feature read-only |
 | `/forge status` | Short summary + tracker path |
 | `/forge pause` | Stop at the next checkpoint |
 | `/forge skip <stage> [reason]` | Skip a stage |
 
 Bare `/forge` resolves to the plugin skill; if it is ambiguous, use `/forge:forge`.
+
+## Parallel sessions
+
+Each Claude Code session drives its own feature, so you can run several features at once in separate sessions.
+
+- **Binding.** Starting or resuming a feature binds the current session to it (`~/.config/forge/sessions/<session_id>`). The hook context, pause, skip and the status line all follow the session.
+- **One driver per feature.** Binding takes a lease (`<folder>/.forge-lease.json`). If another live session drives the feature, forge asks: take over (`--takeover`) or watch read-only (`--watch`). Read-only sessions never write state, and pause/skip from them are ignored. A lease idle for 2 hours is stale and is taken without asking.
+- **`/clear`.** Claude Code gives the session a new id, so the feature is no longer bound. Run `/forge resume <name>`; it offers takeover from the cleared session. `--resume`, `--continue` and `/compact` keep the id and the binding.
+- **State writes.** All changes to `state.json` go through `scripts/state.py`, which locks the file and writes atomically, so parallel subagents never lose updates.
+- **Stage 10** takes a machine-wide lock, so only one feature runs local stacks (fixed ports) at a time.
+- **Upgrading from 1.2.x:** restart open sessions. The first session to prompt auto-binds to the last active feature if nobody else drives it; other sessions run `/forge resume <name>`.
 
 ## Stages
 
@@ -39,7 +52,11 @@ Each stage is one file in `skills/forge/stages/`; swap or edit them freely.
 
 ## Status line
 
-`scripts/statusline.sh` prints `feature · stage · CP · open Qs`. Add it to your `statusLine` command, or chain it after an existing one.
+`scripts/statusline.sh` prints `feature · stage · CP · open Qs` for the feature bound to the session (` · read-only` when another session drives it). Add it to your `statusLine` command, or chain it after an existing one.
+
+## Tests
+
+`python3 -m unittest discover tests -v`
 
 ## Credits
 

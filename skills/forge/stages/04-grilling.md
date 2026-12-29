@@ -19,7 +19,7 @@ Interview the user until shared understanding. Map a design tree: each decision 
 
 - Word each question so "yes" accepts the recommendation.
 - Follow-ups are `Q<n>.<m>`. Numbers are never reused.
-- After each answer, immediately write the question, answer and decision to `questions.md`, `decisions.md` (`D<n> — <decision> (Q<n>)`) and state.json, then re-render the tracker.
+- After each answer, immediately write the question, answer and decision to `questions.md`, `decisions.md` (`D<n> — <decision> (Q<n>)`) and state.json in one call: `<state> <folder> set 'questions[Q<n>].answer' '"…"' set 'questions[Q<n>].status' '"answered"' append decisions '{"id":"D<n>","text":"…","from":"Q<n>"}'` (it re-renders the tracker). A question not yet in state.json is appended first: `<state> <folder> append questions '{"id":"Q<n>","text":"…","status":"open"}'`.
 
 ## Facts
 - Facts are your job, never the user's. Send a subagent; ask the rest of the frontier meanwhile.

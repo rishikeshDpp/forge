@@ -2,8 +2,13 @@
 """Render <feature-dir>/state.json into a self-contained, auto-refreshing tracker.html."""
 import html
 import json
+import os
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks"))
+from constants import STATE_FILE, TRACKER_FILE
+from forge_lib import atomic_write
 
 CSS = """
 body{font:14px/1.5 -apple-system,system-ui,sans-serif;margin:0;background:#0f1115;color:#e6e6e6}
@@ -96,9 +101,9 @@ def main():
     if len(sys.argv) != 2:
         sys.exit("usage: render-tracker.py <feature-dir>")
     d = Path(sys.argv[1])
-    state = json.loads((d / "state.json").read_text())
-    (d / "tracker.html").write_text(render(state))
-    print(d / "tracker.html")
+    state = json.loads((d / STATE_FILE).read_text())
+    atomic_write(str(d / TRACKER_FILE), render(state))
+    print(d / TRACKER_FILE)
 
 
 if __name__ == "__main__":

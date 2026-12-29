@@ -1,8 +1,10 @@
-# UserPromptSubmit: inject forge context; set pause flag / flag skip requests for the active forge run.
-import json, os, sys
+# UserPromptSubmit: inject forge context for this session's feature; apply pause / flag skip when this session drives it.
+import datetime, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from constants import DEFAULT_HOME, HOOK_EVENT, PAUSE_RE, SKIP_RE
+from constants import CONFIG_FILE, DEFAULT_HOME, HOOK_EVENT, MODE_DRIVE, MODE_WATCH, PAUSE_RE, SKIP_RE, STATE_FILE
+from forge_lib import (StateError, bind, lease_holder, read_binding, read_lease, read_legacy_active, read_state,
+                       state_exists, take_lease, touch_binding, update_state, valid_session)
 
 
 def is_pause(prompt):
@@ -19,44 +21,119 @@ def out(lines):
     sys.exit(0)
 
 
-def main(home, stdin):
+def when(lease):
     try:
-        cfg = json.load(open(home + "/config.json"))
+        return datetime.datetime.fromtimestamp(int(lease.get("at", 0))).strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError, OSError, AttributeError):
+        return "?"
+
+
+def parse_stdin(stdin):
+    try:
+        data = json.load(stdin)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def resolve(home, sid, notes):
+    # Returns (folder, mode) for this session; auto-binds the legacy pointer when it is free.
+    if not valid_session(sid):
+        return read_legacy_active(home), None
+    folder, mode = read_binding(home, sid)
+    if folder:
+        touch_binding(home, sid)
+        return folder, mode
+    legacy = read_legacy_active(home)
+    if state_exists(legacy):
+        holder = lease_holder(legacy)
+        ok = holder in (None, sid) and bind(home, sid, legacy)[0]
+        if ok:
+            notes.append("forge: bound this session to %s (last active feature)." % legacy)
+            return legacy, MODE_DRIVE
+        notes.append("forge: last active feature %s is driven by session %s; not bound here." % (legacy, holder or lease_holder(legacy)))
+    return None, None
+
+
+def role_for(folder, sid, mode):
+    # Returns (driver, holder lease); refreshes the lease when this session drives.
+    if mode == MODE_DRIVE:
+        ok, lease = take_lease(folder, sid)
+        return ok, lease
+    lease = read_lease(folder)
+    holder = lease_holder(folder)
+    return (mode is None and holder is None), lease
+
+
+def main(home, stdin):
+    data = parse_stdin(stdin)
+    sid, prompt = data.get("session_id"), data.get("prompt") or ""
+    try:
+        with open(os.path.join(home, CONFIG_FILE)) as f:
+            cfg = json.load(f)
     except Exception:
         out(["forge: no config"])
     ctx = ["forge: docs_root=%s" % cfg.get("docs_root", "")]
     a = (cfg.get("clickup") or {}).get("default_assignee") or {}
     if a.get("name"):
         ctx.append("forge: clickup default_assignee=%s (id %s)" % (a.get("name"), a.get("id")))
-    d = ""
-    if os.path.isfile(home + "/active"):
-        d = open(home + "/active").readline().strip()
-    if not d or not os.path.isfile(d + "/state.json"):
-        out(["forge: no active feature"] + ctx)
-    try:
-        prompt = json.load(stdin).get("prompt", "")
-    except Exception:
-        prompt = ""
-    path = d + "/state.json"
-    s = json.load(open(path))
+    head = ["forge: session=%s" % sid] if valid_session(sid) else ["forge: warning: no valid session id from Claude Code; using the legacy active pointer, no lease"]
     notes = []
+    try:
+        d, mode = resolve(home, sid, notes)
+    except (OSError, StateError) as e:
+        d, mode = None, None
+        notes.append("forge: warning: session binding failed: %s" % e)
+    if not state_exists(d):
+        msg = "forge: no feature bound to this session; run /forge resume <name>" if valid_session(sid) else "forge: no active feature"
+        out(head + [msg] + ctx + notes)
+    path = os.path.join(d, STATE_FILE)
+    name = os.path.basename(d.rstrip("/"))
+    try:
+        driver, lease = role_for(d, sid, mode)
+    except OSError as e:
+        driver, lease = False, None
+        notes.append("forge: warning: lease check failed: %s" % e)
+    try:
+        s = read_state(d)
+    except StateError as e:
+        out(head + ["forge: active=%s" % d, "forge: warning: %s" % e] + ctx + notes)
+    if driver:
+        role = "forge: role=driver"
+    else:
+        other = (lease or {}).get("session_id") or "?"
+        role = "forge: role=read-only (feature driven by session %s, last active %s)" % (other, when(lease))
+        if mode == MODE_WATCH:
+            notes.append("forge: this session watches %s read-only: do not write state or run stages. To drive it: /forge resume %s --takeover" % (d, name))
+        elif mode == MODE_DRIVE:
+            notes.append("forge: %s is driven by another session (%s, last active %s). This session is read-only: do not write state or run stages. Ask the user: take over (/forge resume %s --takeover) or watch read-only (/forge resume %s --watch)?" % (d, other, when(lease), name, name))
     if is_pause(prompt):
-        s["pause"] = True
-        json.dump(s, open(path, "w"), indent=2)
-        notes.append("forge: pause flag set in %s. Finish the current step, write state and folder files, then stop at the next checkpoint. Do not start new steps." % path)
+        if driver:
+            try:
+                s = update_state(d, lambda st: st.__setitem__("pause", True))
+                notes.append("forge: pause flag set in %s. Finish the current step, write state and folder files, then stop at the next checkpoint. Do not start new steps." % path)
+            except (OSError, StateError) as e:
+                notes.append("forge: warning: pause not saved: %s" % e)
+        else:
+            notes.append("forge: pause ignored: this session does not drive %s." % d)
     tokens = {}
-    for st in s.get("stages", []):
-        sid = st["id"]
-        num, _, name = sid.partition("-")
-        for t in (sid, num, name, name.split("-")[0]):
-            tokens[t.lower()] = sid
-    sid = tokens.get(skip_token(prompt))
-    if sid:
-        notes.append("forge: user asked to skip stage %s. Set its status to skipped with the reason from the prompt in state.json, re-render the tracker, and move on." % sid)
-    cur = s.get("current") or {}
-    ctx.insert(1, "forge: active=%s" % d)
-    ctx.insert(2, "forge: stage=%s checkpoint=%s pause=%s" % (cur.get("stage", ""), cur.get("checkpoint", "") or "-", str(bool(s.get("pause"))).lower()))
-    out(ctx + notes)
+    for st in s.get("stages", []) if isinstance(s.get("stages"), list) else []:
+        sid_ = str(st.get("id", "")) if isinstance(st, dict) else ""
+        if not sid_:
+            continue
+        num, _, nm = sid_.partition("-")
+        for t in (sid_, num, nm, nm.split("-")[0]):
+            tokens[t.lower()] = sid_
+    stage = tokens.get(skip_token(prompt))
+    if stage:
+        if driver:
+            notes.append("forge: user asked to skip stage %s in %s. Set its status to skipped with the reason from the prompt via state.py, re-render the tracker, and move on." % (stage, d))
+        else:
+            notes.append("forge: skip ignored: this session does not drive %s." % d)
+    cur = s.get("current") if isinstance(s.get("current"), dict) else {}
+    body = ["forge: active=%s" % d, role,
+            "forge: stage=%s checkpoint=%s pause=%s" % (cur.get("stage", ""), cur.get("checkpoint", "") or "-", str(bool(s.get("pause"))).lower())]
+    out(head + body + ctx + notes)
 
 
 if __name__ == "__main__":

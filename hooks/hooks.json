@@ -1,5 +1,5 @@
 {
-  "description": "Handles explicit '/forge pause' and '/forge skip <stage>' prompts during an active forge run.",
+  "description": "Injects per-session forge context, applies explicit '/forge pause' and '/forge skip <stage>' for the session that drives the feature, and notes how to re-attach after /clear.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -7,6 +7,17 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-control.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"",
             "timeout": 10
           }
         ]

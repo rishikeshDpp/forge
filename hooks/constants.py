@@ -5,8 +5,12 @@ HOOK_EVENT = "UserPromptSubmit"
 SESSION_START_EVENT = "SessionStart"
 DEFAULT_HOME = "~/.config/forge"
 HOME_ENV = "FORGE_HOME"
-# Command prefix: /forge or /forge:forge at the very start of the prompt (leading whitespace allowed).
-FORGE_CMD = r"\A\s*/forge(?::forge)?\s+"
+# /forge or /forge:forge at the very start of the prompt (leading whitespace allowed).
+FORGE_PREFIX = r"\A\s*/forge(?::forge)?"
+# Command prefix followed by an argument.
+FORGE_CMD = FORGE_PREFIX + r"\s+"
+# Prompt is a forge command: the prefix as a whole word, with or without args.
+FORGE_CMD_RE = re.compile(FORGE_PREFIX + r"(?=\s|\Z)", re.I)
 # First arg exactly "pause".
 PAUSE_RE = re.compile(FORGE_CMD + r"pause(?=\s|\Z)", re.I)
 # First arg exactly "skip", then the stage token.

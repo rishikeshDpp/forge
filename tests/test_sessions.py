@@ -188,25 +188,87 @@ class LeaseTest(Base):
 
 
 class LegacyTest(Base):
-    def test_legacy_auto_binds_when_free(self):
+    def assert_unbound(self, a, sid):
+        self.assertFalse(os.path.exists(os.path.join(self.home, SESSIONS_DIR, sid)))
+        self.assertFalse(os.path.exists(os.path.join(a, LEASE_FILE)))
+
+    def test_legacy_auto_binds_on_forge_command(self):
+        for i, prompt in enumerate(("/forge status", "/forge:forge status", "  /forge", "/FORGE status")):
+            with self.subTest(prompt=prompt):
+                a = self.feature("feat-%d" % i)
+                self.set_legacy(a)
+                sid = "sess-%d" % i
+                ctx = self.hook(sid, prompt)
+                self.assertIn("bound this session to %s" % a, ctx)
+                self.assertIn("role=driver", ctx)
+                with open(os.path.join(self.home, SESSIONS_DIR, sid)) as f:
+                    self.assertEqual(f.readline().strip(), a)
+                self.assertEqual(read_json(os.path.join(a, LEASE_FILE))["session_id"], sid)
+
+    def test_plain_prompt_never_binds_legacy(self):
         a = self.feature("feat-a")
         self.set_legacy(a)
-        ctx = self.hook("sess-A")
-        self.assertIn("bound this session to %s" % a, ctx)
-        self.assertIn("role=driver", ctx)
-        with open(os.path.join(self.home, SESSIONS_DIR, "sess-A")) as f:
-            self.assertEqual(f.readline().strip(), a)
-        self.assertEqual(read_json(os.path.join(a, LEASE_FILE))["session_id"], "sess-A")
+        for prompt in ("hello", "please pause the forge run", "pause", "skip 05"):
+            with self.subTest(prompt=prompt):
+                ctx = self.hook("sess-X", prompt)
+                self.assertIn("forge: unbound: last active feature feat-a (stage 04-grilling)", ctx)
+                self.assertIn("run /forge resume feat-a to drive it", ctx)
+                self.assertNotIn("role=", ctx)
+                self.assertNotIn("pause flag set", ctx)
+                self.assertNotIn("skip stage", ctx)
+                self.assertFalse(self.paused(a))
+                self.assert_unbound(a, "sess-X")
+        self.assertIn("forge: role=driver", self.hook("sess-R", "/forge resume feat-a"))
+        self.assertEqual(read_json(os.path.join(a, LEASE_FILE))["session_id"], "sess-R")
+
+    def test_forge_mid_text_or_pasted_never_binds(self):
+        a = self.feature("feat-a")
+        self.set_legacy(a)
+        for prompt in ("run /forge status for me", "/forgepause", "/forge:forgex status", "x\n/forge pause",
+                       '<pasted_content lines="1">/forge pause</pasted_content>', 'log <pasted_content lines="1">/forge status</pasted_content>'):
+            with self.subTest(prompt=prompt):
+                ctx = self.hook("sess-X", prompt)
+                self.assertIn("forge: unbound:", ctx)
+                self.assertFalse(self.paused(a))
+                self.assert_unbound(a, "sess-X")
+
+    def test_no_legacy_pointer_keeps_no_binding_note(self):
+        self.feature("feat-a")
+        for prompt in ("hello", "/forge status"):
+            with self.subTest(prompt=prompt):
+                ctx = self.hook("sess-X", prompt)
+                self.assertIn("no feature bound to this session; run /forge resume <name>", ctx)
+                self.assertNotIn("unbound:", ctx)
+                self.assertFalse(os.path.exists(os.path.join(self.home, SESSIONS_DIR, "sess-X")))
 
     def test_no_auto_bind_when_leased_elsewhere(self):
         a = self.feature("feat-a")
         self.set_legacy(a)
-        self.hook("sess-A")
+        self.hook("sess-A", "/forge status")
         ctx = self.hook("sess-B", "/forge pause")
         self.assertIn("no feature bound to this session", ctx)
         self.assertIn("driven by session sess-A", ctx)
         self.assertFalse(self.paused(a))
         self.assertFalse(os.path.exists(os.path.join(self.home, SESSIONS_DIR, "sess-B")))
+        self.assertEqual(read_json(os.path.join(a, LEASE_FILE))["session_id"], "sess-A")
+        self.assertIn("forge: unbound: last active feature feat-a", self.hook("sess-B", "hello"))
+        self.assertEqual(self.state(a, "bind", "sess-B", check=False).returncode, EXIT_LEASED)
+        self.state(a, "bind", "sess-W", "--watch")
+        self.assertIn("watches %s read-only" % a, self.hook("sess-W", "/forge status"))
+        self.state(a, "bind", "sess-B", "--takeover")
+        self.assertIn("role=driver", self.hook("sess-B", "hello"))
+        self.assertEqual(read_json(os.path.join(a, LEASE_FILE))["session_id"], "sess-B")
+
+    def test_forge_pause_from_unbound_binds_then_pauses_own_feature(self):
+        a, b = self.feature("feat-a"), self.feature("feat-b")
+        self.state(b, "bind", "sess-B")
+        self.set_legacy(a)
+        ctx = self.hook("sess-A", "/forge pause")
+        self.assertIn("bound this session to %s" % a, ctx)
+        self.assertIn("pause flag set in %s/state.json" % a, ctx)
+        self.assertTrue(self.paused(a))
+        self.assertFalse(self.paused(b))
+        self.assertEqual(read_json(os.path.join(a, LEASE_FILE))["session_id"], "sess-A")
 
     def test_bound_session_ignores_legacy(self):
         a, b = self.feature("feat-a"), self.feature("feat-b")
@@ -308,6 +370,7 @@ class StatusLineTest(Base):
         a = self.feature("feat-a")
         self.set_legacy(a)
         self.assertTrue(self.status("sess-Z").startswith("feat-a"))
+        self.assertTrue(self.status("sess-Z").endswith(" · unbound"))
         self.assertFalse(os.path.exists(os.path.join(self.home, SESSIONS_DIR, "sess-Z")))
         self.assertFalse(os.path.exists(os.path.join(a, LEASE_FILE)))
 

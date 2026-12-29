@@ -8,7 +8,7 @@
     {
       "name": "forge",
       "description": "Staged, pausable feature-development pipeline.",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "source": "./"
     }
   ]

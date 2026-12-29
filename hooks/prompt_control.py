@@ -2,9 +2,13 @@
 import datetime, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from constants import CONFIG_FILE, DEFAULT_HOME, HOOK_EVENT, MODE_DRIVE, MODE_WATCH, PAUSE_RE, SKIP_RE, STATE_FILE
+from constants import CONFIG_FILE, DEFAULT_HOME, FORGE_CMD_RE, HOOK_EVENT, MODE_DRIVE, MODE_WATCH, PAUSE_RE, SKIP_RE, STATE_FILE
 from forge_lib import (StateError, bind, lease_holder, read_binding, read_lease, read_legacy_active, read_state,
                        state_exists, take_lease, touch_binding, update_state, valid_session)
+
+
+def is_forge_cmd(prompt):
+    return bool(FORGE_CMD_RE.match(prompt or ""))
 
 
 def is_pause(prompt):
@@ -36,23 +40,37 @@ def parse_stdin(stdin):
         return {}
 
 
-def resolve(home, sid, notes):
-    # Returns (folder, mode) for this session; auto-binds the legacy pointer when it is free.
+def unbound_note(legacy):
+    # Read-only display of the legacy feature for a session that is not bound to it.
+    name = os.path.basename(legacy.rstrip("/"))
+    try:
+        cur = read_state(legacy).get("current")
+        stage = (cur.get("stage") if isinstance(cur, dict) else "") or "-"
+    except StateError:
+        stage = "?"
+    return "forge: unbound: last active feature %s (stage %s) is not bound to this session; run /forge resume %s to drive it" % (name, stage, name)
+
+
+def resolve(home, sid, notes, cmd):
+    # Returns (folder, mode, unbound note) for this session; auto-binds the free legacy pointer only on a /forge command.
     if not valid_session(sid):
-        return read_legacy_active(home), None
+        return read_legacy_active(home), None, None
     folder, mode = read_binding(home, sid)
     if folder:
         touch_binding(home, sid)
-        return folder, mode
+        return folder, mode, None
     legacy = read_legacy_active(home)
-    if state_exists(legacy):
-        holder = lease_holder(legacy)
-        ok = holder in (None, sid) and bind(home, sid, legacy)[0]
-        if ok:
-            notes.append("forge: bound this session to %s (last active feature)." % legacy)
-            return legacy, MODE_DRIVE
-        notes.append("forge: last active feature %s is driven by session %s; not bound here." % (legacy, holder or lease_holder(legacy)))
-    return None, None
+    if not state_exists(legacy):
+        return None, None, None
+    if not cmd:
+        return None, None, unbound_note(legacy)
+    holder = lease_holder(legacy)
+    ok = holder in (None, sid) and bind(home, sid, legacy)[0]
+    if ok:
+        notes.append("forge: bound this session to %s (last active feature)." % legacy)
+        return legacy, MODE_DRIVE, None
+    notes.append("forge: last active feature %s is driven by session %s; not bound here." % (legacy, holder or lease_holder(legacy)))
+    return None, None, None
 
 
 def role_for(folder, sid, mode):
@@ -78,14 +96,14 @@ def main(home, stdin):
     if a.get("name"):
         ctx.append("forge: clickup default_assignee=%s (id %s)" % (a.get("name"), a.get("id")))
     head = ["forge: session=%s" % sid] if valid_session(sid) else ["forge: warning: no valid session id from Claude Code; using the legacy active pointer, no lease"]
-    notes = []
+    notes, unbound = [], None
     try:
-        d, mode = resolve(home, sid, notes)
+        d, mode, unbound = resolve(home, sid, notes, is_forge_cmd(prompt))
     except (OSError, StateError) as e:
         d, mode = None, None
         notes.append("forge: warning: session binding failed: %s" % e)
     if not state_exists(d):
-        msg = "forge: no feature bound to this session; run /forge resume <name>" if valid_session(sid) else "forge: no active feature"
+        msg = unbound or ("forge: no feature bound to this session; run /forge resume <name>" if valid_session(sid) else "forge: no active feature")
         out(head + [msg] + ctx + notes)
     path = os.path.join(d, STATE_FILE)
     name = os.path.basename(d.rstrip("/"))

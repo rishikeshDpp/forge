@@ -34,7 +34,7 @@ Each Claude Code session drives its own feature, so you can run several features
 - **`/clear`.** Claude Code gives the session a new id, so the feature is no longer bound. Run `/forge resume <name>`; it offers takeover from the cleared session. `--resume`, `--continue` and `/compact` keep the id and the binding.
 - **State writes.** All changes to `state.json` go through `scripts/state.py`, which locks the file and writes atomically, so parallel subagents never lose updates.
 - **Stage 10** takes a machine-wide lock, so only one feature runs local stacks (fixed ports) at a time.
-- **Upgrading from 1.2.x:** restart open sessions. The first session to prompt auto-binds to the last active feature if nobody else drives it; other sessions run `/forge resume <name>`.
+- **Upgrading from 1.2.x:** restart open sessions. The first session to run a `/forge` command auto-binds to the last active feature if nobody else drives it; plain prompts never bind (they show the feature as unbound). Other sessions run `/forge resume <name>`.
 
 ## Stages
 

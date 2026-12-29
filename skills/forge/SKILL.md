@@ -23,7 +23,7 @@ Runs the stages in `<skill>/stages/` in order. One file per stage; read a stage 
 - Each Claude Code session binds to one feature. Injected context gives `forge: session=<id>`, `forge: active=<folder>` and `forge: role=driver|read-only`. Pass the session id and folder in every subagent brief that binds or writes state.
 - Bind (start, resume): `<state> <folder> bind <session_id>` takes the feature's lease (`<folder>/.forge-lease.json`). Exit 4 means another live session drives it: ask the user one question, "take over or watch read-only?", then rerun with `--takeover` or `--watch`. A lease idle for 2 hours is stale and is taken without asking.
 - Read-only sessions (`role=read-only`) answer questions only: no state writes, no stages, no pause or skip.
-- `forge: no feature bound to this session` means run `/forge resume <name>` (or start a feature). After `/clear` the session id changes, so resume offers takeover from the cleared session.
+- `forge: no feature bound to this session` or `forge: unbound: ...` means run `/forge resume <name>` (or start a feature). After `/clear` the session id changes, so resume offers takeover from the cleared session.
 - Never write `~/.config/forge/active` or `~/.config/forge/sessions/*` by hand; `bind` maintains them.
 - Starting or resuming `/forge` is the user's approval to write that feature's folder for the run.
 

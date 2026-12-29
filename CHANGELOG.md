@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1
+
+- Fix: an unbound session auto-binds to the legacy `active` feature (and takes its lease) only when the prompt starts with `/forge` or `/forge:forge`. Any other prompt, including one with `/forge` mid-text or in a pasted block, binds nothing, writes no session file or lease, applies no pause or skip, and gets a read-only `forge: unbound:` note with the feature name, stage and `/forge resume <name>`. Before, the first plain prompt from any session after a restart took the lease and locked out the real driver.
+
 ## v1.3.0
 
 - Parallel sessions: each Claude Code session binds to its own feature (`~/.config/forge/sessions/<session_id>`). The hook and status line resolve the feature from the session id, so two sessions can run two features at once.

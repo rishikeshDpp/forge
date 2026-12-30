@@ -314,8 +314,8 @@ class WriterTest(Base):
         self.state(n, "init")
         self.assertIn("stages", read_json(os.path.join(n, "state.json")))
 
-    def run_writers(self, d, rnd, extra=None):
-        procs = [subprocess.Popen([sys.executable, STATE, d, "set", "keys[r%d-k%d]" % (rnd, i), str(i)], env=self.env,
+    def run_writers(self, d, rnd, extra=None, session=()):
+        procs = [subprocess.Popen([sys.executable, STATE, d, "set", "keys[r%d-k%d]" % (rnd, i), str(i)] + list(session), env=self.env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for i in range(WRITERS)]
         if extra:
             extra()
@@ -338,8 +338,8 @@ class WriterTest(Base):
         self.state(a, "bind", "sess-A")
         for rnd in range(ROUNDS):
             with self.subTest(round=rnd):
-                self.state(a, "set", "pause", "false")
-                self.run_writers(a, rnd, lambda: self.assertIn("pause flag set", self.hook("sess-A", "/forge pause")))
+                self.state(a, "set", "pause", "false", "--session", "sess-A")
+                self.run_writers(a, rnd, lambda: self.assertIn("pause flag set", self.hook("sess-A", "/forge pause")), ("--session", "sess-A"))
                 s = read_json(os.path.join(a, "state.json"))
                 self.assertTrue(s["pause"])
                 self.assertEqual(len([k for k in s["keys"] if k.startswith("r%d-" % rnd)]), WRITERS)

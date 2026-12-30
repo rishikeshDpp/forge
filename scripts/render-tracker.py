@@ -40,24 +40,62 @@ def pill(status):
     return f'<span class="pill {e(status)}">{e(status)}</span>'
 
 
+def warn(msg):
+    print("render-tracker: warning: %s" % msg, file=sys.stderr)
+
+
+def obj(v, where):
+    # A dict, or {} with a warning for any other non-null type.
+    if isinstance(v, dict):
+        return v
+    if v is not None:
+        warn("%s is %s, not an object; shown empty" % (where, type(v).__name__))
+    return {}
+
+
+def objs(v, where):
+    # The dict items of a list; other items and non-list values are skipped with a warning.
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        warn("%s is %s, not a list; shown empty" % (where, type(v).__name__))
+        return []
+    bad = sum(1 for i in v if not isinstance(i, dict))
+    if bad:
+        warn("%s has %d non-object item(s); skipped" % (where, bad))
+    return [i for i in v if isinstance(i, dict)]
+
+
+def strs(v, where):
+    # A list of values to print; a lone value becomes a one-item list.
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        warn("%s is %s, not a list" % (where, type(v).__name__))
+        return [v]
+    return v
+
+
 def render(s):
-    cur = s.get("current", {})
+    s = obj(s, "state")
+    cur = obj(s.get("current"), "current")
+    cu = obj(s.get("clickup"), "clickup")
     out = [f"<h1>{e(s.get('title') or s.get('feature'))}</h1>",
            f"<p class='muted'>Stage {e(cur.get('stage'))} · checkpoint {e(cur.get('checkpoint') or '-')}"
-           f"{' · ClickUp ' + e(s['clickup'].get('story')) if s.get('clickup', {}).get('story') else ''}</p>"]
+           f"{' · ClickUp ' + e(cu.get('story')) if cu.get('story') else ''}</p>"]
     if s.get("pause"):
         out.append("<p class='paused'>Paused. Run /forge resume to continue.</p>")
 
     out.append("<h2>Stages</h2><ol class='tl'>")
-    for st in s.get("stages", []):
-        cps = st.get("checkpoints", [])
+    for st in objs(s.get("stages"), "stages"):
+        cps = objs(st.get("checkpoints"), "stages[%s].checkpoints" % st.get("id"))
         done = sum(1 for c in cps if c.get("done"))
         extra = f"<br><span class='muted'>{done}/{len(cps)} CPs</span>" if cps else ""
         reason = f"<br><span class='muted'>{e(st.get('reason'))}</span>" if st.get("reason") else ""
-        out.append(f"<li class='{e(st.get('status'))}'>{e(st['id'])}{extra}{reason}</li>")
+        out.append(f"<li class='{e(st.get('status'))}'>{e(st.get('id'))}{extra}{reason}</li>")
     out.append("</ol>")
 
-    qs = s.get("questions", [])
+    qs = objs(s.get("questions"), "questions")
     rows = []
     for q in qs:
         depth = str(q.get("id", "")).count(".")
@@ -69,26 +107,27 @@ def render(s):
 
     out.append("<h2>Decisions</h2>")
     out.append(table(["Id", "Decision", "From"],
-                     [[e(d.get("id")), e(d.get("text")), e(d.get("from"))] for d in s.get("decisions", [])]))
+                     [[e(d.get("id")), e(d.get("text")), e(d.get("from"))] for d in objs(s.get("decisions"), "decisions")]))
 
     out.append("<h2>PRs</h2>")
     out.append(table(["Repo", "Branch", "PR", "Subtask", "Files", "Status"],
                      [[e(p.get("repo")), e(p.get("branch")), e(p.get("number")), e(p.get("subtask")),
-                       e(p.get("files")), e(p.get("status"))] for p in s.get("prs", [])]))
+                       e(p.get("files")), e(p.get("status"))] for p in objs(s.get("prs"), "prs")]))
 
     approved = "approved" if s.get("test_flows_approved") else "not approved"
     out.append(f"<h2>Test flows ({approved})</h2>")
+    tests = {k: obj(v, "tests[%s]" % k) for k, v in obj(s.get("tests"), "tests").items()}
     out.append(table(["TF", "Result", "Note"],
-                     [[e(k), pill(v.get("status", "pending")), e(v.get("note"))]
-                      for k, v in sorted(s.get("tests", {}).items())]))
+                     [[e(k), pill(v.get("status", "pending")), e(v.get("note"))] for k, v in sorted(tests.items())]))
 
     out.append("<h2>Audits</h2>")
-    for a in s.get("audits", []):
+    audits = objs(s.get("audits"), "audits")
+    for a in audits:
         out.append(f"<h3>{e(a.get('point'))} <span class='muted'>{e(a.get('at'))}</span></h3>")
         for key, label in (("prd_not_built", "PRD says, not built"), ("built_not_prd", "Built, PRD doesn't mention")):
-            items = "".join(f"<li>{e(i)}</li>" for i in a.get(key, [])) or "<li class='muted'>none</li>"
+            items = "".join(f"<li>{e(i)}</li>" for i in strs(a.get(key), "audits.%s" % key)) or "<li class='muted'>none</li>"
             out.append(f"<p>{label}</p><ul>{items}</ul>")
-    if not s.get("audits"):
+    if not audits:
         out.append('<p class="muted">None yet.</p>')
 
     title = e(s.get("feature", "feature"))

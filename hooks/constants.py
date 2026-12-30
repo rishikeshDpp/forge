@@ -15,6 +15,12 @@ FORGE_CMD_RE = re.compile(FORGE_PREFIX + r"(?=\s|\Z)", re.I)
 PAUSE_RE = re.compile(FORGE_CMD + r"pause(?=\s|\Z)", re.I)
 # First arg exactly "skip", then the stage token.
 SKIP_RE = re.compile(FORGE_CMD + r"skip\s+([\w-]+)(?=\s|\Z)", re.I)
+# Legacy auto-bind runs only for bare /forge or one of these first args.
+AUTO_BIND_SUBCOMMANDS = ("status", "pause", "skip")
+# resume auto-binds only with no feature name or the legacy feature's name.
+RESUME_SUBCOMMAND = "resume"
+# Command-line flags start with this.
+FLAG_PREFIX = "--"
 # Session ids allowed in file paths.
 SESSION_ID_RE = re.compile(r"\A[A-Za-z0-9_-]{1,128}\Z")
 
@@ -38,7 +44,7 @@ NEW_FILE_MODE = 0o666
 MODE_DRIVE = "drive"
 MODE_WATCH = "watch"
 
-# A lease untouched this long can be taken without asking.
+# A lease untouched this long can be taken by an explicit bind without asking; holder writes and heartbeats refresh it.
 LEASE_TTL_SECONDS = 2 * 60 * 60
 # A stage-10 lock untouched this long can be taken without asking.
 STAGE10_TTL_SECONDS = 6 * 60 * 60
@@ -53,6 +59,8 @@ EXIT_USAGE = 2
 EXIT_BAD_STATE = 3
 EXIT_LEASED = 4
 EXIT_LOCKED = 5
+# state.py option naming the calling session.
+SESSION_FLAG = "--session"
 # state.py bind flags.
 TAKEOVER_FLAG = "--takeover"
 WATCH_FLAG = "--watch"

@@ -9,6 +9,13 @@ class StateError(Exception):
     pass
 
 
+class LeaseError(StateError):
+    # A session may not write this feature; lease is the current lease or None.
+    def __init__(self, msg, lease=None):
+        super().__init__(msg)
+        self.lease = lease
+
+
 def forge_home():
     return os.environ.get(HOME_ENV) or os.path.expanduser(DEFAULT_HOME)
 
@@ -87,15 +94,6 @@ def write_state(folder, s):
     atomic_write(os.path.join(folder, STATE_FILE), json.dumps(s, indent=2) + "\n")
 
 
-def update_state(folder, fn):
-    # Locked read-modify-write; fn mutates the dict in place.
-    with flocked(lock_path(folder)):
-        s = read_state(folder)
-        fn(s)
-        write_state(folder, s)
-        return s
-
-
 def read_json_file(path):
     try:
         with open(path) as f:
@@ -138,6 +136,54 @@ def take_lease(folder, sid, takeover=False):
             return False, lease
         write_lease(folder, sid)
         return True, read_lease(folder)
+
+
+def lease_owner(lease):
+    return (lease or {}).get("session_id") or None
+
+
+def claim_lease(home, folder, sid):
+    # Prompt path: refresh or take the lease only if it is free or this session's own; else flip the binding to watch.
+    with flocked(lock_path(folder)):
+        lease = read_lease(folder)
+        if lease_owner(lease) in (None, sid):
+            write_lease(folder, sid)
+            return True, read_lease(folder)
+    write_binding(home, sid, folder, MODE_WATCH)
+    return False, lease
+
+
+def check_writer(home, folder, sid):
+    # Call under the state lock. Returns a warning or None; raises LeaseError if sid may not write folder.
+    lease = read_lease(folder)
+    owner, live = lease_owner(lease), lease_live(lease)
+    if sid is None:
+        if live:
+            raise LeaseError("%s is driven by session %s (lease at %s); writes need --session <id> of the driver" % (folder, owner, lease.get("at")), lease)
+        return "no --session given; legacy write allowed because no live lease exists"
+    if owner == sid:
+        return None
+    if owner:
+        raise LeaseError("%s is driven by session %s (lease at %s, %s); not written. Run /forge resume %s to drive it"
+                         % (folder, owner, lease.get("at"), "live" if live else "stale", os.path.basename(folder.rstrip("/"))), lease)
+    bound, mode = read_binding(home, sid)
+    if bound and mode == MODE_DRIVE and os.path.abspath(bound) == os.path.abspath(folder):
+        return None
+    raise LeaseError("session %s is not bound to drive %s; run bind first" % (sid, folder), lease)
+
+
+def guarded_update(home, folder, sid, fn=None):
+    # Locked: check the writer, apply fn to state (None: heartbeat only), then refresh the writer's lease. Returns (state, warning).
+    with flocked(lock_path(folder)):
+        warn = check_writer(home, folder, sid)
+        s = None
+        if fn is not None:
+            s = read_state(folder)
+            fn(s)
+            write_state(folder, s)
+        if sid is not None:
+            write_lease(folder, sid)
+        return s, warn
 
 
 def release_lease(folder, sid):
@@ -202,6 +248,8 @@ def bind(home, sid, folder, mode=MODE_DRIVE, takeover=False):
             return False, lease
     if old and os.path.abspath(old) != folder and os.path.isdir(old):
         release_lease(old, sid)
+    if mode == MODE_WATCH:
+        release_lease(folder, sid)
     write_binding(home, sid, folder, mode)
     if mode == MODE_DRIVE:
         write_legacy_active(home, folder)

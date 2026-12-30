@@ -16,6 +16,7 @@
     "frontend": ["Form validation with yup"]
   },
   "clickup": {
+    "enabled": true,
     "default_assignee": { "name": "Your Name", "id": 0 }
   },
   "skills": {

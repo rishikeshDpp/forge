@@ -29,12 +29,13 @@ Bare `/forge` resolves to the plugin skill; if it is ambiguous, use `/forge:forg
 
 Each Claude Code session drives its own feature, so you can run several features at once in separate sessions.
 
-- **Binding.** Starting or resuming a feature binds the current session to it (`~/.config/forge/sessions/<session_id>`). The hook context, pause, skip and the status line all follow the session.
+- **Binding.** Starting or resuming a feature binds the current session to it (`$FORGE_HOME/sessions/<session_id>`, default `~/.config/forge`). The hook context, pause, skip and the status line all follow the session.
 - **One driver per feature.** Binding takes a lease (`<folder>/.forge-lease.json`). If another live session drives the feature, forge asks: take over (`--takeover`) or watch read-only (`--watch`). Read-only sessions never write state, and pause/skip from them are ignored. A lease idle for 2 hours is stale and is taken without asking.
 - **`/clear`.** Claude Code gives the session a new id, so the feature is no longer bound. Run `/forge resume <name>`; it offers takeover from the cleared session. `--resume`, `--continue` and `/compact` keep the id and the binding.
-- **State writes.** All changes to `state.json` go through `scripts/state.py`, which locks the file and writes atomically, so parallel subagents never lose updates.
+- **State writes.** All changes to `state.json` go through `scripts/state.py --session <id>`, which locks the file and writes atomically, so parallel subagents never lose updates. Only the session holding the lease can write (others exit 4), and each write refreshes the lease; `state.py <folder> heartbeat --session <id>` refreshes it without writing.
+- **Losing the lease.** A session whose feature was taken over is switched to read-only and never re-takes the lease on its own, even after it goes stale. `/forge resume <name>` takes it back (no question if stale; take over or watch if live).
 - **Stage 10** takes a machine-wide lock, so only one feature runs local stacks (fixed ports) at a time.
-- **Upgrading from 1.2.x:** restart open sessions. The first session to run a `/forge` command auto-binds to the last active feature if nobody else drives it; plain prompts never bind (they show the feature as unbound). Other sessions run `/forge resume <name>`.
+- **Upgrading from 1.2.x:** restart open sessions. The first session to run bare `/forge`, `/forge status|pause|skip`, or `/forge resume` (no name or that feature's name) auto-binds to the last active feature if nobody else drives it; commands naming another feature or new work, and plain prompts, never bind (they show the feature as unbound). Other sessions run `/forge resume <name>`.
 
 ## Stages
 
@@ -48,7 +49,7 @@ Each stage is one file in `skills/forge/stages/`; swap or edit them freely.
 
 ## Config
 
-`~/.config/forge/config.json` (never committed). See `config.example.json`: docs root, GitHub owner, repos (path, type, local URL), review checklists, repo rules, skill names, ClickUp default assignee, drisp flags, PR size cap.
+`$FORGE_HOME/config.json` (default `~/.config/forge`, never committed). See `config.example.json`: docs root, GitHub owner, repos (path, type, local URL), review checklists, repo rules, skill names, ClickUp on/off (`clickup.enabled`) and default assignee, drisp flags, PR size cap.
 
 ## Status line
 

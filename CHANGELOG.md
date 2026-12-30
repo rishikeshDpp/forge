@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.3.2
+
+- Fix: only the driver can write state. `state.py` writes (`set`, `append`, `init`) take `--session <id>` and succeed only for the session holding the feature's lease, or for a session whose binding drives the folder when the lease is free. Anything else exits 4 and writes nothing. Without `--session`, a write is allowed only when no live lease exists (legacy, with a warning). `get` stays open. The hook's pause write uses the same check.
+- Fix: every write by the holder refreshes the lease, and the new `state.py <folder> heartbeat --session <id>` refreshes it without writing state. The skill heartbeats on steps that write nothing, so long autonomous runs no longer go stale.
+- Fix: a session that lost its lease never re-takes it on a plain prompt, even when the other session's lease is stale. It is switched to read-only (binding mode `watch`) and told who drives the feature; `/forge resume <name>` takes a stale lease without asking, or asks take over / watch when it is live. A session refreshes or re-takes a lease silently only when the lease is its own or free.
+- Fix: legacy auto-bind runs only for bare `/forge`, `status`, `pause`, `skip`, or `resume` with no name or the legacy feature's name (not `--watch`). `/forge resume <other>` or new work no longer grabs the legacy feature's lease first.
+- Fix: the skill refers to `$FORGE_HOME` (default `~/.config/forge`), and every `state.py` command in the skill and stages passes `--session <sid>`. Intake binds before its first `set`.
+- Fix: every stage marks itself `done` on its last checkpoint (00 intake stayed `pending`). `init` sets `clickup.enabled` from config (`clickup.enabled`, else on when config has a `clickup` section).
+- Fix: `render-tracker.py` renders wrong-typed fields (e.g. `"current": "weird"`) with a warning instead of crashing; `state.py` shows its warnings.
+- Fix: `/forge pause` on an invalid state.json says "pause not applied: state.json is invalid"; from a session with no feature bound it says "pause ignored: no feature bound to this session".
+- Watching a feature you drive releases your lease. The status line shows ` · read-only` for watch sessions.
+
 ## v1.3.1
 
 - Fix: an unbound session auto-binds to the legacy `active` feature (and takes its lease) only when the prompt starts with `/forge` or `/forge:forge`. Any other prompt, including one with `/forge` mid-text or in a pasted block, binds nothing, writes no session file or lease, applies no pause or skip, and gets a read-only `forge: unbound:` note with the feature name, stage and `/forge resume <name>`. Before, the first plain prompt from any session after a restart took the lease and locked out the real driver.

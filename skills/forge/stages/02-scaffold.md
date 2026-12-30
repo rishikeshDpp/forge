@@ -10,4 +10,4 @@
 2. **CP 02.2** Subagent picks the repos touched (from `config.repos` + the PRD). Per repo, next to the repo:
    - `git fetch origin`; if it fails with "cannot lock ref" (another session fetching), wait a few seconds and retry once.
    - If worktree `<repo>-<feature>` already exists (`git worktree list`), reuse it. Else if `<branch>` exists, `git worktree add <repo>-<feature> <branch>`. Else `git worktree add <repo>-<feature> -b <branch> origin/<default_branch>`.
-   - Record each: `<state> <folder> append repos '{"name":"<repo>","worktree":"<path>","branch":"<branch>"}'`.
+   - Record each: `<state> <folder> append repos '{"name":"<repo>","worktree":"<path>","branch":"<branch>"}' --session <sid>`.
